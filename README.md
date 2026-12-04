@@ -1,5 +1,7 @@
 # Terrain-Grounded Imagination
 
+[ANYmal-D reproduction on an RTX 5060 Laptop GPU](#anymal-d-reproduction-on-an-rtx-5060-laptop-gpu)
+
 [![arXiv](https://img.shields.io/badge/arXiv-2611.41771-b31b1b.svg)](https://arxiv.org/abs/2611.41771)
 
 **Paper:** [Terrain-Grounded Imagination: A Recipe for Training Perceptive Legged Locomotion through a World Model](https://arxiv.org/abs/2611.41771)
@@ -199,6 +201,98 @@ With 2048 environments for 2000 steps over the 10 terrain levels (10,270 episode
 | Climb up | 1261 | 78.1 % |
 | Climb down | 1207 | 99.1 % |
 | Gap | 1292 | 95.1 % |
+
+## ANYmal-D reproduction on an RTX 5060 Laptop GPU
+
+This branch starts from upstream commit `ac75a3233f4fcdffb9d677be9d7284fb801a7619` and covers 3D TGI with ANYmal-D. The changes are the Newton MJWarp launcher, a CSV header fix for resume runs in a new directory, Isaac Lab playback scripts for inspecting terrain behavior, and a CSV-to-TensorBoard monitor. Training uses the upstream model, optimizer, and command-line options.
+
+### Environment
+
+The local system is Ubuntu 26.04 LTS with a GeForce RTX 5060 Laptop GPU (8,151 MiB reported by NVIDIA) and driver 595.99.02. The inspected Isaac Lab environment uses Python 3.12.16, an Isaac Lab checkout at `e3f7d9ff1` with the `launch_simulation` API, PyTorch 2.11.0+cu130, Newton 1.6.1 and Warp 1.17.0. The installed Viser and TensorBoard versions are 1.1.1 and 2.21.0, respectively.
+
+From the repository root, with that Isaac Lab environment active:
+
+```bash
+python -m pip install -e fpm --no-deps
+python -m pip install -e tgi_anymal
+cd tgi_anymal
+```
+
+### Training and resuming
+
+The saved run configuration used 2,048 environments, a 7.0 GB memory budget, synchronous collection, and a checkpoint every 500 iterations. Upstream defaults are 4,096 environments, a 30.0 GB budget, asynchronous collection, and a checkpoint every 2,000 iterations. Replay capacity falls from 819,200 to 409,600 transitions at the upstream setting of 200 replay steps. The run retained the default BF16, compilation and CUDA graph settings, model sizes, and update batch sizes. The launcher explicitly selects `newton_mjwarp`.
+
+```bash
+# From tgi_anymal/. Use a fresh directory for a new run.
+python scripts/train.py --log_dir logs/rtx5060 +  --num_envs 2048 --vram_gb 7 --async_collect 0 +  --ckpt_every 500 --iterations 60000
+```
+
+The historical run requested 120,000 iterations. The command above targets the available 60,000-iteration checkpoint. The VRAM setting is the trainer's budget in decimal GB. Actual peak VRAM was not recorded.
+
+```bash
+# Continue a stopped run. Use a separate output directory to keep its artifacts.
+python scripts/train.py --log_dir logs/rtx5060_resumed +  --resume logs/rtx5060/last.pt --num_envs 2048 --vram_gb 7 +  --async_collect 0 --ckpt_every 500 --iterations 65000
+```
+
+The upstream resume path restores the iteration, model and optimizer states from `last.pt` and refills a fresh replay buffer. This branch writes the CSV header when resuming into an empty log so that TensorBoard can read the resumed metrics. `--iterations` is the total target iteration. Supply the matching architecture and training options. Numbered checkpoints contain the EMA policy for evaluation and omit optimizer state. Both local files were read successfully on CPU and report iteration 60,000. The recorded run started from scratch, and a resumed GPU run has yet to be verified.
+
+### Recorded training and terrain evaluation
+
+At iteration 60,000 the checkpoint recorded about **22.52 hours** and **307.3 million simulator transitions**. The training CSV also contains a row at 60,050. The latest available checkpoint is at 60,000.
+
+The archived evaluation output for `ckpt_060000.pt` used 128 environments and simulator seed 7. It recorded 1,285 completed episodes. Success means finishing within 0.5 m of the goal. The values below weight the rounded per-level rates by the number of episodes. The evaluation log does not include the step limit used for that run.
+
+| Terrain | Episodes | Approx. success |
+|---|---:|---:|
+| Flat | 30 | 100.0% |
+| Rough | 53 | 96.2% |
+| Slopes | 62 | 96.6% |
+| Inverted slopes | 57 | 100.0% |
+| Stairs down | 79 | 96.4% |
+| Stairs up | 113 | 94.7% |
+| Boxes | 116 | 97.3% |
+| Stepping stones | 250 | 87.2% |
+| Pit | 52 | 92.3% |
+| Pit with a step | 57 | 100.0% |
+| Climb up | 131 | 88.7% |
+| Climb down | 148 | 98.6% |
+| Gap | 137 | 96.4% |
+| **Overall** | **1,285** | **94.3%** |
+
+This is one checkpoint with curriculum-sampled terrain and unequal episode counts. The upstream table above uses a different checkpoint, evaluation scale and seed protocol. The local result gives no basis for claiming an improvement over the upstream benchmark.
+
+```bash
+# Set this to your trained policy checkpoint.
+ckpt=logs/rtx5060/ckpt_060000.pt
+# Example evaluation with an explicit step limit.
+python scripts/anymal_term_level.py "$ckpt" 128 4000
+```
+
+### Playback and training metrics
+
+Run these commands from `tgi_anymal/` using the same `ckpt` variable. The playback scripts require the Viser visualizer in Isaac Lab.
+
+```bash
+python scripts/play.py "$ckpt" 1 cuda:0
+python scripts/play_terrain.py "$ckpt" 1 cuda:0 climb_up
+python scripts/play_course.py "$ckpt" 1.0
+python scripts/play_arena.py "$ckpt" 1.0
+```
+
+- `play.py` uses a compact map with one column per terrain family.
+- `play_terrain.py` isolates a terrain from the checkpoint configuration and updates the camera to follow the first robot. Other terrain keys include `gap`, `stepping_stones`, and `pyramid_stairs`.
+- `play_course.py` stitches 13 upstream terrain types into a straight course. `play_arena.py` builds a custom course with turns, a wall, stepping stones, a gap, rough ground, stairs, and a ramp. Both advance waypoints, update the camera, and stop on episode termination or a waypoint timeout.
+
+The course scripts are exploratory playback tools. Full-course completion and camera behavior across Isaac Lab versions have yet to be verified. This reproduction covers simulation only.
+
+Run the monitor and TensorBoard in separate terminals from `tgi_anymal/`:
+
+```bash
+python monitor_csv.py
+tensorboard --logdir tb_logs
+```
+
+The monitor reads `logs/*/train_log.csv` and writes grouped world-model, policy, critic, simulation, curriculum, and performance metrics under `tb_logs/`. Checkpoints, raw evaluation output, and training logs are local artifacts.
 
 ## Previous Work
 

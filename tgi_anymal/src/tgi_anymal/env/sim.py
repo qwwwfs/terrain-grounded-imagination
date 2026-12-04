@@ -21,12 +21,18 @@ _APP = None
 
 
 def launch_app(headless: bool = True):
-    """Isaac Lab needs its app (Kit) before any isaaclab.* simulation import."""
+    """Initialize the Newton runtime before constructing the Isaac Lab environment."""
     global _APP
     if _APP is None:
-        from isaaclab.app import AppLauncher
+        from isaaclab.app import launch_simulation
+        from isaaclab.physics import PhysicsCfg
 
-        _APP = AppLauncher(headless=headless).app
+        app = launch_simulation(
+            PhysicsCfg(),
+            {"physics": "newton_mjwarp", "headless": headless},
+        )
+        app.__enter__()
+        _APP = app
     return _APP
 
 
