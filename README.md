@@ -1,6 +1,6 @@
 # Terrain-Grounded Imagination
 
-[ANYmal-D reproduction on an RTX 5060 Laptop GPU](#anymal-d-reproduction-on-an-rtx-5060-laptop-gpu)
+Phase 1 of the ANYmal-D reproduction is complete. [Reproduction results and commands](#anymal-d-reproduction-on-an-rtx-5060-laptop-gpu) · [Phase 1 report](REPRODUCTION_REPORT.md)
 
 [![arXiv](https://img.shields.io/badge/arXiv-2611.41771-b31b1b.svg)](https://arxiv.org/abs/2611.41771)
 
@@ -208,7 +208,7 @@ This branch starts from upstream commit `ac75a3233f4fcdffb9d677be9d7284fb801a761
 
 ### Environment
 
-The local system is Ubuntu 26.04 LTS with a GeForce RTX 5060 Laptop GPU (8,151 MiB reported by NVIDIA) and driver 595.99.02. The inspected Isaac Lab environment uses Python 3.12.16, an Isaac Lab checkout at `e3f7d9ff1` with the `launch_simulation` API, PyTorch 2.11.0+cu130, Newton 1.6.1 and Warp 1.17.0. The installed Viser and TensorBoard versions are 1.1.1 and 2.21.0, respectively.
+The local system is Ubuntu 26.04 LTS with a GeForce RTX 5060 Laptop GPU (8 GB, 8,151 MiB reported by NVIDIA) and driver 595.99.02. The inspected Isaac Lab environment uses Python 3.12.16, an Isaac Lab checkout at `e3f7d9ff1` with the `launch_simulation` API, PyTorch 2.11.0+cu130, Newton 1.6.1 and Warp 1.17.0. The installed Viser and TensorBoard versions are 1.1.1 and 2.21.0, respectively.
 
 From the repository root, with that Isaac Lab environment active:
 
@@ -224,23 +224,25 @@ The saved run configuration used 2,048 environments, a 7.0 GB memory budget, syn
 
 ```bash
 # From tgi_anymal/. Use a fresh directory for a new run.
-python scripts/train.py --log_dir logs/rtx5060 +  --num_envs 2048 --vram_gb 7 --async_collect 0 +  --ckpt_every 500 --iterations 60000
+python scripts/train.py --log_dir logs/rtx5060 --num_envs 2048 --vram_gb 7 --async_collect 0 --ckpt_every 500 --iterations 60000
 ```
 
 The historical run requested 120,000 iterations. The command above targets the available 60,000-iteration checkpoint. The VRAM setting is the trainer's budget in decimal GB. Actual peak VRAM was not recorded.
 
 ```bash
 # Continue a stopped run. Use a separate output directory to keep its artifacts.
-python scripts/train.py --log_dir logs/rtx5060_resumed +  --resume logs/rtx5060/last.pt --num_envs 2048 --vram_gb 7 +  --async_collect 0 --ckpt_every 500 --iterations 65000
+python scripts/train.py --log_dir logs/rtx5060_resumed --resume logs/rtx5060/last.pt --num_envs 2048 --vram_gb 7 --async_collect 0 --ckpt_every 500 --iterations 65000
 ```
 
-The upstream resume path restores the iteration, model and optimizer states from `last.pt` and refills a fresh replay buffer. This branch writes the CSV header when resuming into an empty log so that TensorBoard can read the resumed metrics. `--iterations` is the total target iteration. Supply the matching architecture and training options. Numbered checkpoints contain the EMA policy for evaluation and omit optimizer state. Both local files were read successfully on CPU and report iteration 60,000. The recorded run started from scratch, and a resumed GPU run has yet to be verified.
+The upstream resume path restores the iteration, model weights, and world-model, policy, and critic optimizer states from `last.pt`. It refills a fresh replay buffer and initializes a new foothold-predictor optimizer. This branch writes the CSV header when resuming into an empty log so that TensorBoard can read the resumed metrics. `--iterations` is the total target iteration. Supply the matching architecture and training options. Numbered checkpoints contain the EMA policy for evaluation and omit optimizer state. Both local files were read successfully on CPU and report iteration 60,000. The recorded run started from scratch, and a resumed GPU run has yet to be verified.
 
 ### Recorded training and terrain evaluation
 
 At iteration 60,000 the checkpoint recorded about **22.52 hours** and **307.3 million simulator transitions**. The training CSV also contains a row at 60,050. The latest available checkpoint is at 60,000.
 
-The archived evaluation output for `ckpt_060000.pt` used 128 environments and simulator seed 7. It recorded 1,285 completed episodes. Success means finishing within 0.5 m of the goal. The values below weight the rounded per-level rates by the number of episodes. The evaluation log does not include the step limit used for that run.
+![Logged world-model loss and mean training goal distance through iteration 60,000](media/rtx5060_training.png)
+
+The archived evaluation output for the single checkpoint `ckpt_060000.pt` used 128 environments and simulator seed 7. It recorded **1,285 completed episodes across 13 terrain families**, with an episode-weighted success rate of **approximately 94.3%**. Success means finishing within 0.5 m of the goal. The aggregate weights each rounded per-level rate by its episode count. The evaluation log does not include the step limit.
 
 | Terrain | Episodes | Approx. success |
 |---|---:|---:|
@@ -259,7 +261,9 @@ The archived evaluation output for `ckpt_060000.pt` used 128 environments and si
 | Gap | 137 | 96.4% |
 | **Overall** | **1,285** | **94.3%** |
 
-This is one checkpoint with curriculum-sampled terrain and unequal episode counts. The upstream table above uses a different checkpoint, evaluation scale and seed protocol. The local result gives no basis for claiming an improvement over the upstream benchmark.
+![Episode-weighted success rate and completed episode count for each terrain family](media/rtx5060_terrain_success.png)
+
+The curriculum produced unequal episode counts across terrain families. The original paper's evaluation used a different checkpoint, evaluation scale, and seed protocol, so the two results cannot be compared directly.
 
 ```bash
 # Set this to your trained policy checkpoint.
