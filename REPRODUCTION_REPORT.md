@@ -21,9 +21,9 @@ Phase 1 is complete and this report archives its simulation results. The goal wa
 | Completed evaluation episodes | 1,285 |
 | Approximate episode-weighted success | 94.3% |
 
-The saved run configuration supplies the training settings. The checkpoint metadata and training CSV agree at iteration 60,000. The training chart uses 1,200 records through that iteration without smoothing. The archived evaluation output contains 127 terrain-and-level rows. The evaluation chart aggregates those rows as `sum(episodes × printed success rate) / sum(episodes)`. The rates in the output are rounded, so the aggregate is approximate. [Plots and terrain breakdown](README.md#recorded-training-and-terrain-evaluation)
+The saved run configuration supplies the training settings. The checkpoint metadata and training CSV agree at iteration 60,000. The training chart uses 1,200 records through that iteration without smoothing. The archived evaluation output contains 127 terrain-and-level rows. The evaluation chart aggregates those rows as `sum(episodes × printed success rate) / sum(episodes)`. The rates in the output are rounded, so the aggregate is approximate. [Public CSVs and provenance](results/README.md) · [Plots and terrain breakdown](README.md#terrain-evaluation)
 
-The evaluation used one checkpoint, 128 environments, simulator seed 7, and a 0.5 m goal tolerance. The evaluation log did not record the step limit. Episode counts varied across terrain families under the curriculum. The original paper used different evaluation conditions, which preclude a direct comparison.
+The evaluation used one checkpoint, 128 environments, 4,000 control steps, simulator seed 7, and a 0.5 m goal tolerance. The step budget comes from the historical command that wrote the evaluation log. Episode counts varied across terrain families under the curriculum. The original paper used different evaluation conditions, which preclude a direct comparison.
 
 ## Reproduction commands
 
@@ -37,13 +37,13 @@ python scripts/train.py --log_dir logs/rtx5060 --num_envs 2048 --vram_gb 7 --asy
 python scripts/anymal_term_level.py logs/rtx5060/ckpt_060000.pt 128 4000
 ```
 
-The example sets an explicit 4,000-step evaluation budget. The historical run was configured for 120,000 training iterations and produced the available 60,000-iteration checkpoint. The README also contains commands for resuming, playback, and TensorBoard.
+The training run was configured for 120,000 iterations and produced the available 60,000-iteration checkpoint. The evaluation command uses the recovered step budget. The README also contains the pinned environment setup and commands for resuming, playback, and TensorBoard.
 
 ## Code contributions and upstream review
 
 | Classification | Change | Upstream assessment |
 |---|---|---|
-| Bug fix | Initialize the CSV header on resume when the output file is empty. | Submit this independently. It makes the resumed CSV readable by header-based tools and is verified on CPU for empty and existing logs. |
+| Bug fix | Initialize the CSV header on resume when the output file is empty. | An independent one-line branch and [PR draft](UPSTREAM_PR_DRAFT.md) are available. The patch is verified on CPU for empty and existing logs. |
 | Environment adaptation | Select Newton MJWarp with the newer Isaac Lab launcher. | Consider a separate change after checking both the upstream-supported runtime and the newer Isaac Lab API. The fork enters a process-wide context and leaves explicit teardown to future integration work. |
 | Existing checkpoint behavior | Resume from `last.pt`; use the numbered checkpoint for evaluation. | No loading code changed. Both files were read on CPU. Exact replay, simulator and random-number generator state, and the foothold-predictor optimizer are outside the saved resume state. |
 | Experiment configuration | Use 2,048 environments, a 7 GB budget, and synchronous collection. | Document as a hardware-specific recipe using the existing CLI flags. |
@@ -53,6 +53,6 @@ The example sets an explicit 4,000-step evaluation budget. The historical run wa
 
 - Repeat the evaluation over several training and evaluation seeds with a fixed step budget and balanced terrain coverage. Prioritize stepping stones and climb-up, the two terrain families with the lowest observed success rates.
 - Measure peak VRAM and throughput while varying the environment count, replay capacity, and asynchronous collection.
-- Verify an actual GPU resume, including optimizer continuity and replay warm-up. Test waypoint courses end to end and check camera behavior across Isaac Lab versions.
+- Verify an actual GPU resume, including optimizer continuity and replay warm-up. Run repeated waypoint trials and test camera behavior across Isaac Lab versions. The retained turning-course footage shows one completion at waypoint 14.
 
-This phase covers simulation. Raw logs and checkpoints are retained locally. The repository includes the derived plots and preserves the upstream citation and license.
+This phase covers simulation. Checkpoints, full desktop recordings, and raw evaluation console output are retained locally. The repository includes the numerical training CSV, per-level evaluation CSV, archived GIF excerpts, and derived plots. [Demo provenance](results/DEMO_RECORDINGS.md)

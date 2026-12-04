@@ -32,6 +32,9 @@ events.out.tfevents.*
 *.safetensors
 *.onnx
 *.mp4
+*.webm
+*.mkv
+*.viser
 
 # local credentials and machine-specific settings
 .env

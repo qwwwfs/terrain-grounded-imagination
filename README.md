@@ -1,10 +1,166 @@
 # Terrain-Grounded Imagination
 
-Phase 1 of the ANYmal-D reproduction is complete. [Reproduction results and commands](#anymal-d-reproduction-on-an-rtx-5060-laptop-gpu) · [Phase 1 report](REPRODUCTION_REPORT.md)
-
 [![arXiv](https://img.shields.io/badge/arXiv-2611.41771-b31b1b.svg)](https://arxiv.org/abs/2611.41771)
 
 **Paper:** [Terrain-Grounded Imagination: A Recipe for Training Perceptive Legged Locomotion through a World Model](https://arxiv.org/abs/2611.41771)
+
+<a id="anymal-d-reproduction-on-an-rtx-5060-laptop-gpu"></a>
+
+## Reproduction Overview
+
+Phase 1 is complete. This independent reproduction applies the upstream 3D TGI recipe to ANYmal-D on a consumer RTX 5060 Laptop GPU with 8 GB of VRAM. The work covers low-memory configuration, runtime compatibility, logging, and simulation playback. The TGI method and training recipe are from Matthias Heyrman and Marco Hutter. The reproduction starts from upstream commit `ac75a3233f4fcdffb9d677be9d7284fb801a7619`.
+
+The run used **2,048 parallel environments** and saved iteration **60,000** after **22.52 hours**. In the archived evaluation, a single checkpoint reached approximately **94.3%** episode-weighted success across **1,285 completed episodes** and **13 terrain families**. [Experiment data](results/README.md) · [Phase 1 report](REPRODUCTION_REPORT.md) · [Original project documentation](#how-it-works)
+
+## Demo Videos
+
+These clips are from the Phase 1 desktop recordings of ANYmal-D running in **Isaac Lab with Newton MJWarp and Viser**. The corresponding playback commands use the local **`ckpt_060000.pt` EMA policy at iteration 60,000**. The GIFs contain selected, cropped viewport excerpts at 10 frames per second and retain the captured wall-clock timing. The course scripts were configured for accelerated playback. Actual playback speed depends on simulator and renderer throughput.
+
+| Simulation scene | What the clip shows | Completion and playback |
+|---|---|---|
+| [Straight mixed-terrain course](media/rtx5060_straight_course.gif) | Stepping stones and the section around the gap on the 13-family course. | Two excerpts. Full-course completion was not verified for this recording. Requested playback speed 8×. |
+| [Isolated stepping stones](media/rtx5060_stepping_stones.gif) | One robot negotiating the stepping-stone field in single-terrain playback. | One excerpt. This playback has no course-completion check. It targets real-time pacing. |
+| [Turning course with waypoints](media/rtx5060_turning_course.gif) | Stair and final approach sections of the arena with turns, controlled by sequential waypoints. | Two excerpts from one run. The source recording's console shows waypoint 14 and `COURSE COMPLETE!`. Requested playback speed 10×. |
+
+![ANYmal-D moving through a custom straight obstacle course in Isaac Lab](media/rtx5060_straight_course.gif)
+
+[Capture provenance and instructions for recording new runs](results/DEMO_RECORDINGS.md). The original authors' MuJoCo and hardware demonstrations appear separately in the original project documentation below.
+
+## Hardware and Software Configuration
+
+| Component | Phase 1 environment |
+|---|---|
+| OS | Ubuntu 26.04 LTS |
+| GPU and driver | GeForce RTX 5060 Laptop GPU, 8 GB (8,151 MiB reported), NVIDIA driver 595.99.02 |
+| Python and PyTorch | Python 3.12.16, PyTorch 2.11.0+cu130, built for CUDA 13.0 |
+| Isaac Lab | Git commit [`e3f7d9ff1f5d7f8280de3ece9000b7117f66bcf4`](https://github.com/isaac-sim/IsaacLab/commit/e3f7d9ff1f5d7f8280de3ece9000b7117f66bcf4), installed `isaaclab` package version 28.0.0 |
+| Physics | Newton 1.6.1, Warp 1.17.0, `launch_simulation` with `physics="newton_mjwarp"` |
+| Playback and metrics | Viser 1.1.1, MuJoCo 3.12.0, TensorBoard 2.21.0 |
+
+`nvidia-smi` reports CUDA 13.2 as the driver capability. PyTorch reports CUDA 13.0 as its build version. The saved training configuration uses a **7.0 GB trainer budget**, synchronous collection, and 500-iteration checkpoint intervals. With the default 200 replay steps, 2,048 environments hold 409,600 transitions. The upstream 4,096-environment configuration holds 819,200. The run retained upstream BF16, compilation, CUDA graph, model, and batch-size settings. [Saved configuration](results/training_config.json)
+
+## Training Curves
+
+At iteration 60,000 the checkpoint recorded 307,331,072 simulator transitions. The plot uses 1,200 unmodified logged rows through that iteration. The full numeric CSV includes all 1,201 rows, including iteration 60,050. It contains world-model loss and eight-step prediction error, contact accuracy, goal distance, terrain level, simulator and imagination reward, episode length, and termination fraction. The training SGS success rate was printed to the console and was not retained in the available record. [Training CSV](results/train_log.csv) · [Metric definitions](results/README.md#training-metrics)
+
+![Logged world-model loss and mean training goal distance through iteration 60,000](media/rtx5060_training.png)
+
+## Terrain Evaluation
+
+The archived evaluation used the EMA policy from `ckpt_060000.pt`, 128 parallel environments, 4,000 simulator control steps, simulator seed 7, and an 8 s episode budget. A completed episode succeeds if its final planar distance to the goal is under 0.5 m. Terrain and difficulty were sampled by the success-guided curriculum. Counts differ by terrain and difficulty. Rates weight the printed per-level values by their completed episode counts, so aggregate percentages are approximate. [Per-terrain, per-level CSV](results/terrain_evaluation.csv)
+
+| Terrain | Episodes | Approx. success |
+|---|---:|---:|
+| Flat | 30 | 100.0% |
+| Rough | 53 | 96.2% |
+| Slopes | 62 | 96.6% |
+| Inverted slopes | 57 | 100.0% |
+| Stairs down | 79 | 96.4% |
+| Stairs up | 113 | 94.7% |
+| Boxes | 116 | 97.3% |
+| Stepping stones | 250 | 87.2% |
+| Pit | 52 | 92.3% |
+| Pit with a step | 57 | 100.0% |
+| Climb up | 131 | 88.7% |
+| Climb down | 148 | 98.6% |
+| Gap | 137 | 96.4% |
+| **Overall** | **1,285** | **94.3%** |
+
+![Episode-weighted success rate and completed episode count for each terrain family](media/rtx5060_terrain_success.png)
+
+The original paper used a different checkpoint, evaluation scale, and seed protocol. These results cannot be compared directly.
+
+## Engineering Contributions
+
+- The ANYmal-D simulator uses Isaac Lab's `launch_simulation` API to select Newton MJWarp explicitly.
+- Resuming into a fresh output directory writes the CSV header. The isolated patch and CPU check are in the [upstream PR draft](UPSTREAM_PR_DRAFT.md).
+- Viser playback supports compact maps, individual terrain families, and straight and turning waypoint courses. The CSV monitor groups training metrics for TensorBoard.
+- The 8 GB recipe uses upstream training flags. The checkpoint format and optimizer logic follow upstream.
+
+## Reproduction Commands
+
+From a clean parent directory, use `uv` to set up the pinned Isaac Lab checkout and install the Fork's ANYmal-D package into the same Python environment. The pin and Viser extra were checked against the installed environment and Isaac Lab manifest. A fresh install from these commands was not rerun during the final archive.
+
+```bash
+git clone https://github.com/isaac-sim/IsaacLab.git
+(
+  cd IsaacLab
+  git checkout --detach e3f7d9ff1f5d7f8280de3ece9000b7117f66bcf4
+  uv sync --locked --python 3.12.16 --extra viser
+)
+export ISAACLAB_PY="$PWD/IsaacLab/.venv/bin/python"
+
+git clone --branch reproduction-rtx5060 https://github.com/qwwwfs/terrain-grounded-imagination.git
+cd terrain-grounded-imagination
+uv pip install --python "$ISAACLAB_PY" --no-deps -e fpm
+uv pip install --python "$ISAACLAB_PY" -e tgi_anymal 'mujoco==3.12.0' 'viser==1.1.1' 'tensorboard==2.21.0'
+cd tgi_anymal
+```
+
+Train with a fresh output directory. The original job requested 120,000 iterations. The command below targets the archived milestone using the saved low-memory settings. Training was verified by the original run.
+
+```bash
+"$ISAACLAB_PY" scripts/train.py --log_dir logs/rtx5060 --num_envs 2048 --vram_gb 7 --async_collect 0 --ckpt_every 500 --iterations 60000
+```
+
+Evaluate the resulting checkpoint with the same arguments as the historical evaluation. The weights are kept locally, so a fresh checkout needs its own trained policy.
+
+```bash
+ckpt=logs/rtx5060/ckpt_060000.pt
+"$ISAACLAB_PY" scripts/anymal_term_level.py "$ckpt" 128 4000
+```
+
+Open the Viser URL printed by the chosen script. Run one playback at a time. The clips validate stepping stones, straight-course excerpts, and one turning-course run on the recorded Isaac Lab stack. Other terrain selections and version combinations may behave differently.
+
+```bash
+"$ISAACLAB_PY" scripts/play.py "$ckpt" 1 cuda:0
+"$ISAACLAB_PY" scripts/play_terrain.py "$ckpt" 1 cuda:0 stepping_stones
+"$ISAACLAB_PY" scripts/play_terrain.py "$ckpt" 1 cuda:0 pyramid_stairs
+"$ISAACLAB_PY" scripts/play_terrain.py "$ckpt" 1 cuda:0 gap
+"$ISAACLAB_PY" scripts/play_course.py "$ckpt" 1.0
+"$ISAACLAB_PY" scripts/play_arena.py "$ckpt" 1.0
+```
+
+Run the CSV monitor and TensorBoard in separate terminals from `tgi_anymal/`.
+
+```bash
+"$ISAACLAB_PY" monitor_csv.py
+"${ISAACLAB_PY%/*}/tensorboard" --logdir tb_logs
+```
+
+To continue a stopped run, use `last.pt` and a new output directory. `--iterations` is the total target. The checkpoint restores model weights plus the world-model, policy, and critic optimizers. The trainer refills the replay buffer and initializes a new foothold-predictor optimizer. Loading the local checkpoint and the log header were verified on CPU. End-to-end GPU resume remains unverified.
+
+```bash
+"$ISAACLAB_PY" scripts/train.py --log_dir logs/rtx5060_resumed --resume logs/rtx5060/last.pt --num_envs 2048 --vram_gb 7 --async_collect 0 --ckpt_every 500 --iterations 65000
+```
+
+## Known Limitations
+
+- Results come from one trained seed and one evaluated checkpoint. Curriculum sampling produces uneven coverage. Phase 1 includes simulation only.
+- The 7 GB setting is a decimal-GB trainer budget. Peak VRAM was not captured, and the same environment count has not been verified on other consumer GPUs.
+- The launcher requires the newer Isaac Lab `launch_simulation` API. The older upstream launcher and alternative backend versions were not retested.
+- The playback scripts use runtime overrides and Viser on the pinned stack. Camera behaviour and course completion may vary with the runtime or run. The selected clips do not estimate a course success rate.
+
+<a id="license"></a>
+
+## Attribution and License
+
+© 2026 ETH Zurich<br>
+Created by: Matthias Heyrman and Marco Hutter<br>
+Licensed under the MIT License (see [LICENSE](LICENSE)).
+
+Third-party files keep their original license (see [licenses/dependencies](licenses/dependencies)):
+
+- `fpm/src/fpm/assets/data/G1/` is the Unitree G1 (29 DoF, rev 1.0) model from [unitree_ros](https://github.com/unitreerobotics/unitree_ros), converted to USD, BSD-3-Clause.
+- `tgi/src/tgi/assets/g1_kinematics.xml` and `tgi_g1_3d/src/tgi_g1_3d/assets/g1_kinematics.xml` are the Unitree G1 model from [mjlab](https://github.com/mujocolab/mjlab) with the meshes removed, Apache-2.0.
+- `tgi/src/tgi/assets/unitree_g1/` is the Unitree G1 (29 DoF) MuJoCo model from [unitree_mujoco](https://github.com/unitreerobotics/unitree_mujoco), BSD-3-Clause.
+- `tgi_anymal/src/tgi_anymal/assets/anymal_d_kinematics_col.xml` is the ANYmal-D model from [anymal_d_simple_description](https://github.com/ANYbotics/anymal_d_simple_description) with the meshes removed and collision spheres added, BSD-3-Clause.
+
+The ANYmal-D robot model and its ANYdrive actuator network are not part of this repository; Isaac Lab downloads them from its asset server.
+
+The Phase 1 clips distribute rasterized simulation footage. The downloaded runtime assets, actuator weights and scene recordings that may embed asset geometry remain local. [NVIDIA ANYmal-D asset documentation](https://docs.isaacsim.omniverse.nvidia.com/6.2.0/assets/usd_assets_robots_quadruped.html#anybotics) · [Paper citation](#citation)
+
+---
 
 <table>
   <tr>
@@ -202,102 +358,6 @@ With 2048 environments for 2000 steps over the 10 terrain levels (10,270 episode
 | Climb down | 1207 | 99.1 % |
 | Gap | 1292 | 95.1 % |
 
-## ANYmal-D reproduction on an RTX 5060 Laptop GPU
-
-This branch starts from upstream commit `ac75a3233f4fcdffb9d677be9d7284fb801a7619` and covers 3D TGI with ANYmal-D. The changes are the Newton MJWarp launcher, a CSV header fix for resume runs in a new directory, Isaac Lab playback scripts for inspecting terrain behavior, and a CSV-to-TensorBoard monitor. Training uses the upstream model, optimizer, and command-line options.
-
-### Environment
-
-The local system is Ubuntu 26.04 LTS with a GeForce RTX 5060 Laptop GPU (8 GB, 8,151 MiB reported by NVIDIA) and driver 595.99.02. The inspected Isaac Lab environment uses Python 3.12.16, an Isaac Lab checkout at `e3f7d9ff1` with the `launch_simulation` API, PyTorch 2.11.0+cu130, Newton 1.6.1 and Warp 1.17.0. The installed Viser and TensorBoard versions are 1.1.1 and 2.21.0, respectively.
-
-From the repository root, with that Isaac Lab environment active:
-
-```bash
-python -m pip install -e fpm --no-deps
-python -m pip install -e tgi_anymal
-cd tgi_anymal
-```
-
-### Training and resuming
-
-The saved run configuration used 2,048 environments, a 7.0 GB memory budget, synchronous collection, and a checkpoint every 500 iterations. Upstream defaults are 4,096 environments, a 30.0 GB budget, asynchronous collection, and a checkpoint every 2,000 iterations. Replay capacity falls from 819,200 to 409,600 transitions at the upstream setting of 200 replay steps. The run retained the default BF16, compilation and CUDA graph settings, model sizes, and update batch sizes. The launcher explicitly selects `newton_mjwarp`.
-
-```bash
-# From tgi_anymal/. Use a fresh directory for a new run.
-python scripts/train.py --log_dir logs/rtx5060 --num_envs 2048 --vram_gb 7 --async_collect 0 --ckpt_every 500 --iterations 60000
-```
-
-The historical run requested 120,000 iterations. The command above targets the available 60,000-iteration checkpoint. The VRAM setting is the trainer's budget in decimal GB. Actual peak VRAM was not recorded.
-
-```bash
-# Continue a stopped run. Use a separate output directory to keep its artifacts.
-python scripts/train.py --log_dir logs/rtx5060_resumed --resume logs/rtx5060/last.pt --num_envs 2048 --vram_gb 7 --async_collect 0 --ckpt_every 500 --iterations 65000
-```
-
-The upstream resume path restores the iteration, model weights, and world-model, policy, and critic optimizer states from `last.pt`. It refills a fresh replay buffer and initializes a new foothold-predictor optimizer. This branch writes the CSV header when resuming into an empty log so that TensorBoard can read the resumed metrics. `--iterations` is the total target iteration. Supply the matching architecture and training options. Numbered checkpoints contain the EMA policy for evaluation and omit optimizer state. Both local files were read successfully on CPU and report iteration 60,000. The recorded run started from scratch, and a resumed GPU run has yet to be verified.
-
-### Recorded training and terrain evaluation
-
-At iteration 60,000 the checkpoint recorded about **22.52 hours** and **307.3 million simulator transitions**. The training CSV also contains a row at 60,050. The latest available checkpoint is at 60,000.
-
-![Logged world-model loss and mean training goal distance through iteration 60,000](media/rtx5060_training.png)
-
-The archived evaluation output for the single checkpoint `ckpt_060000.pt` used 128 environments and simulator seed 7. It recorded **1,285 completed episodes across 13 terrain families**, with an episode-weighted success rate of **approximately 94.3%**. Success means finishing within 0.5 m of the goal. The aggregate weights each rounded per-level rate by its episode count. The evaluation log does not include the step limit.
-
-| Terrain | Episodes | Approx. success |
-|---|---:|---:|
-| Flat | 30 | 100.0% |
-| Rough | 53 | 96.2% |
-| Slopes | 62 | 96.6% |
-| Inverted slopes | 57 | 100.0% |
-| Stairs down | 79 | 96.4% |
-| Stairs up | 113 | 94.7% |
-| Boxes | 116 | 97.3% |
-| Stepping stones | 250 | 87.2% |
-| Pit | 52 | 92.3% |
-| Pit with a step | 57 | 100.0% |
-| Climb up | 131 | 88.7% |
-| Climb down | 148 | 98.6% |
-| Gap | 137 | 96.4% |
-| **Overall** | **1,285** | **94.3%** |
-
-![Episode-weighted success rate and completed episode count for each terrain family](media/rtx5060_terrain_success.png)
-
-The curriculum produced unequal episode counts across terrain families. The original paper's evaluation used a different checkpoint, evaluation scale, and seed protocol, so the two results cannot be compared directly.
-
-```bash
-# Set this to your trained policy checkpoint.
-ckpt=logs/rtx5060/ckpt_060000.pt
-# Example evaluation with an explicit step limit.
-python scripts/anymal_term_level.py "$ckpt" 128 4000
-```
-
-### Playback and training metrics
-
-Run these commands from `tgi_anymal/` using the same `ckpt` variable. The playback scripts require the Viser visualizer in Isaac Lab.
-
-```bash
-python scripts/play.py "$ckpt" 1 cuda:0
-python scripts/play_terrain.py "$ckpt" 1 cuda:0 climb_up
-python scripts/play_course.py "$ckpt" 1.0
-python scripts/play_arena.py "$ckpt" 1.0
-```
-
-- `play.py` uses a compact map with one column per terrain family.
-- `play_terrain.py` isolates a terrain from the checkpoint configuration and updates the camera to follow the first robot. Other terrain keys include `gap`, `stepping_stones`, and `pyramid_stairs`.
-- `play_course.py` stitches 13 upstream terrain types into a straight course. `play_arena.py` builds a custom course with turns, a wall, stepping stones, a gap, rough ground, stairs, and a ramp. Both advance waypoints, update the camera, and stop on episode termination or a waypoint timeout.
-
-The course scripts are exploratory playback tools. Full-course completion and camera behavior across Isaac Lab versions have yet to be verified. This reproduction covers simulation only.
-
-Run the monitor and TensorBoard in separate terminals from `tgi_anymal/`:
-
-```bash
-python monitor_csv.py
-tensorboard --logdir tb_logs
-```
-
-The monitor reads `logs/*/train_log.csv` and writes grouped world-model, policy, critic, simulation, curriculum, and performance metrics under `tb_logs/`. Checkpoints, raw evaluation output, and training logs are local artifacts.
-
 ## Previous Work
 
 TGI builds on:
@@ -334,18 +394,3 @@ If you use the foothold prediction model or the G1 environments in `fpm/`, pleas
   archivePrefix = {arXiv}
 }
 ```
-
-## License
-
-© 2026 ETH Zurich<br>
-Created by: Matthias Heyrman and Marco Hutter<br>
-Licensed under the MIT License (see [LICENSE](LICENSE)).
-
-Third-party files keep their original license (see [licenses/dependencies](licenses/dependencies)):
-
-- `fpm/src/fpm/assets/data/G1/` is the Unitree G1 (29 DoF, rev 1.0) model from [unitree_ros](https://github.com/unitreerobotics/unitree_ros), converted to USD, BSD-3-Clause.
-- `tgi/src/tgi/assets/g1_kinematics.xml` and `tgi_g1_3d/src/tgi_g1_3d/assets/g1_kinematics.xml` are the Unitree G1 model from [mjlab](https://github.com/mujocolab/mjlab) with the meshes removed, Apache-2.0.
-- `tgi/src/tgi/assets/unitree_g1/` is the Unitree G1 (29 DoF) MuJoCo model from [unitree_mujoco](https://github.com/unitreerobotics/unitree_mujoco), BSD-3-Clause.
-- `tgi_anymal/src/tgi_anymal/assets/anymal_d_kinematics_col.xml` is the ANYmal-D model from [anymal_d_simple_description](https://github.com/ANYbotics/anymal_d_simple_description) with the meshes removed and collision spheres added, BSD-3-Clause.
-
-The ANYmal-D robot model and its ANYdrive actuator network are not part of this repository; Isaac Lab downloads them from its asset server.
