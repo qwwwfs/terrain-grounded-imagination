@@ -1,5 +1,7 @@
 # Terrain-Grounded Imagination
 
+**Reproduction guide** | [Experiment report](REPRODUCTION_REPORT.md) · [Training log](results/train_log.csv) · [Terrain evaluation](results/terrain_evaluation.csv) · [Upstream project](https://github.com/leggedrobotics/terrain-grounded-imagination)
+
 [![arXiv](https://img.shields.io/badge/arXiv-2611.41771-b31b1b.svg)](https://arxiv.org/abs/2611.41771)
 
 **Paper:** [Terrain-Grounded Imagination: A Recipe for Training Perceptive Legged Locomotion through a World Model](https://arxiv.org/abs/2611.41771)
